@@ -696,6 +696,9 @@ app.post('/download-pdf', async (req, res) => {
 // license key belongs to a real sale of this product. The record never turns Pro on by itself.
 app.post('/gumroad-webhook', async (req, res) => {
   try {
+    // The account has one ping address, so sales of its other products arrive here too: nothing to check or keep.
+    const productId = String(req.body.product_id || '');
+    if (productId && productId !== GUMROAD_PRODUCT_ID) return res.send('Ignored');
     const lic = await verifyGumroadLicense(req.body.license_key);
     if (!lic.ok) {
       console.warn('[gumroad] ping rejected:', lic.reason);

@@ -299,6 +299,9 @@ async function gumroadWebhook(request, env) {
   const body = await readBody(request, 64 * 1024);
   if (body.error) return new Response('Bad request', { status: 400 });
   const cfg = config(env), ledger = ledgerOf(env);
+  // The account has one ping address, so sales of its other products arrive here too: nothing to check or keep.
+  const productId = String(body.data.product_id || '');
+  if (productId && productId !== cfg.productId) return new Response('Ignored');
   try {
     const lic = await verifyGumroadLicense(cfg, body.data.license_key);
     if (!lic.ok) { console.warn('[gumroad] ping rejected:', lic.reason); return new Response('Unverified', { status: 401 }); }
