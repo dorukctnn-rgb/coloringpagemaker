@@ -466,6 +466,38 @@ test('verify-pro: license key to token, token check, sign-out, refund through th
   assert.equal((await (await call('/verify-pro', { method: 'POST', body: { token: t2 } })).json()).pro, false);
 });
 
+test('the Gumroad ping ignores other products of the account and still checks our own', async () => {
+  const OURS = 'ZnIImoT1CFy75R8mnbEQDw==';
+  const writes = [];
+  const stub = L.stub;
+  L.stub = new Proxy(stub, { get: (t, k) => (...a) => { writes.push(k); return t[k](...a); } });
+  const ping = async fields => {
+    const r = await call('/gumroad-webhook', { method: 'POST', body: new URLSearchParams(fields).toString(), ct: 'application/x-www-form-urlencoded' });
+    return [r.status, await r.text()];
+  };
+  gumroad['KEY-ours'] = { sale_id: 'sale-ours', product_id: OURS, email: 'buyer@example.com', refunded: false };
+
+  // Another product, with or without a license key, refunded or not: 200, no license check, nothing written.
+  assert.deepEqual(await ping({ product_id: 'another-product==', license_key: 'KEY-other', sale_id: 'sale-other' }), [200, 'Ignored']);
+  assert.deepEqual(await ping({ product_id: 'another-product==', refunded: 'true', sale_id: 'sale-other' }), [200, 'Ignored']);
+  assert.equal(calls.gumroad, 0);
+  assert.deepEqual(writes, []);
+
+  assert.deepEqual(await ping({ product_id: OURS, license_key: 'KEY-ours' }), [200, 'OK']);
+  assert.deepEqual(writes, ['saveSale', 'clearRevocation']);
+
+  writes.length = 0;
+  assert.deepEqual(await ping({ product_id: OURS, license_key: 'FORGED' }), [401, 'Unverified']);
+  assert.deepEqual(await ping({ license_key: 'FORGED' }), [401, 'Unverified']);
+  assert.deepEqual(await ping({ product_id: '', license_key: 'FORGED' }), [401, 'Unverified']);
+  assert.deepEqual(writes, []);
+
+  // A refund of our own sale still revokes it.
+  gumroad['KEY-ours'].refunded = true;
+  assert.deepEqual(await ping({ product_id: OURS, license_key: 'KEY-ours' }), [200, 'OK']);
+  assert.deepEqual(writes, ['dropSale', 'revokeSale']);
+});
+
 test('a token from the old server is asked there once, then remembered as an older sale', async () => {
   env = makeEnv({ LEGACY_VERIFY_URL: 'https://old.test', HD_MONTHLY_ALLOWANCE: '0' });
   const old = 'a'.repeat(64);
